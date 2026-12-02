@@ -28,6 +28,8 @@ public final class SkinPicker {
     private static volatile long statusUntil = 0L;
     /** Kept alive until the next dialog, because SDL may still touch it right after the callback returns. */
     private static SDL_DialogFileCallback lastCallback;
+    private static volatile long dialogOpenedAt = 0L;
+    private static volatile boolean callbackRan = false;
 
     private SkinPicker() {}
 
@@ -81,7 +83,10 @@ public final class SkinPicker {
             filters.pattern(fp);
             final SDL_DialogFileFilter.Buffer fb = filters;
 
+            callbackRan = false;
             lastCallback = SDL_DialogFileCallback.create((userdata, fileList, filter) -> {
+                callbackRan = true;
+                set("", 0xFFAAAAAA, 0L); // drop the "no window" hint once the dialog answered
                 String picked = null;
                 boolean failed = fileList == 0L;
                 if (!failed) {
@@ -114,7 +119,22 @@ public final class SkinPicker {
 
             String home = System.getProperty("user.home", "");
             String start = home.isEmpty() ? null : home + java.io.File.separator;
+            final long openedAt = System.currentTimeMillis();
+            dialogOpenedAt = openedAt;
             SDLDialog.SDL_ShowOpenFileDialog(lastCallback, 0L, 0L, filters, start, false);
+            // Some systems have no dialog backend: SDL then returns without ever calling back.
+            Thread guard = new Thread(() -> {
+                try {
+                    Thread.sleep(3000L);
+                } catch (InterruptedException ignored) {
+                    return;
+                }
+                if (busy && dialogOpenedAt == openedAt && !callbackRan) {
+                    set("Waiting for the file window. If none opened, upload on the website instead.", 0xFFFFAA00, 8000);
+                }
+            }, "century-skin-dialog-guard");
+            guard.setDaemon(true);
+            guard.start();
         } catch (Throwable ex) {
             if (filterName != null) MemoryUtil.memFree(filterName);
             if (filterPattern != null) MemoryUtil.memFree(filterPattern);
@@ -136,17 +156,22 @@ public final class SkinPicker {
             set("Could not read that file.", 0xFFFF5555, 6000);
             return;
         }
-        String problem = SkinFileCheck.check(data);
+                boolean cape = SkinFileCheck.looksLikeCape(data);
+        String problem = cape ? SkinFileCheck.checkCape(data) : SkinFileCheck.check(data);
         if (problem != null) {
             set(problem, 0xFFFF5555, 6000);
             return;
         }
-        set("Uploading skin...", 0xFFAAAAAA, 30000);
-        String fileName = file.getFileName() != null ? file.getFileName().toString() : "skin.png";
-        SkinUploader.Result r = SkinUploader.upload(HTTP, CenturyModClient.API_BASE_URL, token, fileName, data);
+        String label = cape ? "cape" : "skin";
+        set("Uploading " + label + "...", 0xFFAAAAAA, 30000);
+        String fileName = file.getFileName() != null ? file.getFileName().toString() : label + ".png";
+        SkinUploader.Result r = cape
+                ? SkinUploader.uploadCape(HTTP, CenturyModClient.API_BASE_URL, token, fileName, data)
+                : SkinUploader.upload(HTTP, CenturyModClient.API_BASE_URL, token, fileName, data);
         if (r.ok()) {
-            SkinTextures.refresh(name);
-            set("Skin uploaded!", 0xFF55FF55, 5000);
+            if (cape) SkinTextures.refreshCape(name);
+            else SkinTextures.refresh(name);
+            set(cape ? "Cape uploaded!" : "Skin uploaded!", 0xFF55FF55, 5000);
         } else {
             set(r.message(), 0xFFFF5555, 6000);
         }

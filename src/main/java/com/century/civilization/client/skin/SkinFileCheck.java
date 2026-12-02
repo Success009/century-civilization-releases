@@ -32,6 +32,35 @@ public final class SkinFileCheck {
         return null;
     }
 
+    /** True when the bytes are a PNG whose header says 64x32, the standard cape size. */
+    public static boolean looksLikeCape(byte[] d) {
+        if (d == null || d.length < 33) return false;
+        for (int i = 0; i < SIG.length; i++) {
+            if (d[i] != SIG[i]) return false;
+        }
+        return readInt(d, 16) == 64 && readInt(d, 20) == 32;
+    }
+
+    /** Like check(), but for a cape: exactly 64x32, 8-bit RGB or RGBA, not interlaced. Null means acceptable. */
+    public static String checkCape(byte[] data) {
+        if (data == null || data.length == 0) return "The file is empty.";
+        if (data.length > MAX_BYTES) return "File too big (max " + (MAX_BYTES / 1024) + " KB).";
+        if (data.length < 33) return "Not a valid PNG file.";
+        for (int i = 0; i < SIG.length; i++) {
+            if (data[i] != SIG[i]) return "Not a PNG file.";
+        }
+        if (data[12] != 'I' || data[13] != 'H' || data[14] != 'D' || data[15] != 'R') return "Not a valid PNG file.";
+        int w = readInt(data, 16);
+        int h = readInt(data, 20);
+        if (w != 64 || h != 32) return "Cape must be exactly 64x32 pixels (this one is " + w + "x" + h + ").";
+        int depth = data[24] & 0xFF;
+        int colorType = data[25] & 0xFF;
+        int interlace = data[28] & 0xFF;
+        if (depth != 8 || (colorType != 2 && colorType != 6)) return "Cape must be an 8-bit RGB or RGBA PNG.";
+        if (interlace != 0) return "Interlaced PNGs are not supported.";
+        return null;
+    }
+
     private static int readInt(byte[] d, int off) {
         return ((d[off] & 0xFF) << 24) | ((d[off + 1] & 0xFF) << 16) | ((d[off + 2] & 0xFF) << 8) | (d[off + 3] & 0xFF);
     }

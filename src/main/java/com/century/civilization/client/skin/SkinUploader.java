@@ -22,10 +22,15 @@ public final class SkinUploader {
 
     /** Builds a multipart/form-data body with a single file part named "skin". */
     public static byte[] buildMultipart(String boundary, String fileName, byte[] png) {
+        return buildMultipart(boundary, "skin", fileName, png);
+    }
+
+    /** Same as above, with the form field name ("skin" or "cape"). */
+    public static byte[] buildMultipart(String boundary, String field, String fileName, byte[] png) {
         try {
             ByteArrayOutputStream out = new ByteArrayOutputStream(png.length + 256);
             String head = "--" + boundary + "\r\n"
-                    + "Content-Disposition: form-data; name=\"skin\"; filename=\"" + sanitize(fileName) + "\"\r\n"
+                    + "Content-Disposition: form-data; name=\"" + field + "\"; filename=\"" + sanitize(fileName) + "\"\r\n"
                     + "Content-Type: image/png\r\n\r\n";
             out.write(head.getBytes(StandardCharsets.UTF_8));
             out.write(png);
@@ -65,7 +70,15 @@ public final class SkinUploader {
 
     /** Blocking upload. Call off the render thread. Validates the PNG first. */
     public static Result upload(HttpClient client, String baseUrl, String token, String fileName, byte[] png) {
-        String problem = SkinFileCheck.check(png);
+        return send(client, baseUrl, token, "skin", fileName, png, SkinFileCheck.check(png));
+    }
+
+    /** Blocking cape upload (64x32 PNG). Call off the render thread. */
+    public static Result uploadCape(HttpClient client, String baseUrl, String token, String fileName, byte[] png) {
+        return send(client, baseUrl, token, "cape", fileName, png, SkinFileCheck.checkCape(png));
+    }
+
+    private static Result send(HttpClient client, String baseUrl, String token, String field, String fileName, byte[] png, String problem) {
         if (problem != null) return new Result(false, problem);
         if (token == null || token.isBlank()) return new Result(false, "You are not logged in.");
         try {
@@ -76,7 +89,7 @@ public final class SkinUploader {
                     .header("Authorization", "Bearer " + token)
                     .header("User-Agent", "CenturyMod-Client")
                     .header("Content-Type", "multipart/form-data; boundary=" + boundary)
-                    .POST(HttpRequest.BodyPublishers.ofByteArray(buildMultipart(boundary, fileName, png)))
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(buildMultipart(boundary, field, fileName, png)))
                     .build();
             HttpResponse<String> resp = client.send(req, HttpResponse.BodyHandlers.ofString());
             return parseResponse(resp.statusCode(), resp.body());
