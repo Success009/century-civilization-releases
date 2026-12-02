@@ -33,8 +33,27 @@ public final class SkinPicker {
 
     private SkinPicker() {}
 
+    /** True while an upload or a live dialog is in progress. A dialog that never answered counts as not busy, so the avatar stays clickable. */
     public static boolean isBusy() {
-        return busy;
+        return busy && !dialogStuck();
+    }
+
+    /** The dialog was opened more than 3 seconds ago and has not called back: no dialog backend, or it is hidden. */
+    private static boolean dialogStuck() {
+        return busy && !callbackRan && dialogOpenedAt > 0L
+                && System.currentTimeMillis() - dialogOpenedAt > 3000L;
+    }
+
+    /** Fallback for systems without a working file dialog: offer the website, where upload works everywhere. */
+    private static void openWebsiteFallback() {
+        try {
+            net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+            net.minecraft.client.gui.screens.ConfirmLinkScreen.confirmLinkNow(
+                    mc.gui.screen(), java.net.URI.create(CenturyModClient.API_BASE_URL));
+        } catch (Throwable t) {
+            CenturyModClient.LOGGER.error("[SkinPicker] Could not open the website fallback", t);
+            set("Upload on the website: " + CenturyModClient.API_BASE_URL, 0xFFFFAA00, 10000);
+        }
     }
 
     /** Current status line, or "" when none (messages fade after a few seconds). */
@@ -54,7 +73,14 @@ public final class SkinPicker {
 
     /** Opens the file dialog and uploads the chosen skin. Call from the render (main) thread. */
     public static void pickAndUpload() {
-        if (busy) return;
+        if (busy) {
+            if (dialogStuck()) {
+                CenturyModClient.LOGGER.warn("[SkinPicker] File dialog never answered, offering the website instead");
+                busy = false;
+                openWebsiteFallback();
+            }
+            return;
+        }
         if (!CenturyModClient.isLoggedIn()) {
             set("Log in to Century to upload a skin.", 0xFFFF5555, 4000);
             return;
@@ -66,14 +92,16 @@ public final class SkinPicker {
             return;
         }
         busy = true;
+        CenturyModClient.LOGGER.info("[SkinPicker] Opening SDL file dialog");
         ByteBuffer filterName = null;
         ByteBuffer filterPattern = null;
         SDL_DialogFileFilter.Buffer filters = null;
         try {
-            if (lastCallback != null) {
+            // Only free the old callback once it has fired; a pending one may still be called by SDL.
+            if (lastCallback != null && callbackRan) {
                 lastCallback.free();
-                lastCallback = null;
             }
+            lastCallback = null;
             final ByteBuffer fn = MemoryUtil.memUTF8("PNG images");
             final ByteBuffer fp = MemoryUtil.memUTF8("png");
             filterName = fn;
@@ -86,6 +114,7 @@ public final class SkinPicker {
             callbackRan = false;
             lastCallback = SDL_DialogFileCallback.create((userdata, fileList, filter) -> {
                 callbackRan = true;
+                CenturyModClient.LOGGER.info("[SkinPicker] SDL dialog callback fired, fileList=" + fileList);
                 set("", 0xFFAAAAAA, 0L); // drop the "no window" hint once the dialog answered
                 String picked = null;
                 boolean failed = fileList == 0L;
@@ -121,7 +150,14 @@ public final class SkinPicker {
             String start = home.isEmpty() ? null : home + java.io.File.separator;
             final long openedAt = System.currentTimeMillis();
             dialogOpenedAt = openedAt;
-            SDLDialog.SDL_ShowOpenFileDialog(lastCallback, 0L, 0L, filters, start, false);
+            long window = 0L;
+            try {
+                window = net.minecraft.client.Minecraft.getInstance().getWindow().handle();
+            } catch (Throwable ignored) {
+                // no parent window: the dialog can still open
+            }
+            CenturyModClient.LOGGER.info("[SkinPicker] Calling SDL_ShowOpenFileDialog, window=" + window);
+            SDLDialog.SDL_ShowOpenFileDialog(lastCallback, 0L, window, filters, start, false);
             // Some systems have no dialog backend: SDL then returns without ever calling back.
             Thread guard = new Thread(() -> {
                 try {
@@ -130,12 +166,13 @@ public final class SkinPicker {
                     return;
                 }
                 if (busy && dialogOpenedAt == openedAt && !callbackRan) {
-                    set("Waiting for the file window. If none opened, upload on the website instead.", 0xFFFFAA00, 8000);
+                    set("No file window? Click your avatar again to upload on the website.", 0xFFFFAA00, 8000);
                 }
             }, "century-skin-dialog-guard");
             guard.setDaemon(true);
             guard.start();
         } catch (Throwable ex) {
+            CenturyModClient.LOGGER.error("[SkinPicker] SDL dialog call failed", ex);
             if (filterName != null) MemoryUtil.memFree(filterName);
             if (filterPattern != null) MemoryUtil.memFree(filterPattern);
             if (filters != null) filters.free();

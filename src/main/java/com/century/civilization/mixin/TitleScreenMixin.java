@@ -32,6 +32,7 @@ public class TitleScreenMixin extends Screen {
     private Button loginQuitButton;
 
     private Button logoutButton;
+    private Button avatarButton;
 
     private String loginStatus = "";
 
@@ -178,6 +179,16 @@ public class TitleScreenMixin extends Screen {
         })
         .bounds(px, 74, 120, 16)
         .build());
+        // Invisible real widget over the 36x36 avatar (px + 78, 13). Widgets get clicks the same way Log Out does.
+        this.avatarButton = this.addRenderableWidget(Button.builder(Component.empty(), (b) -> {
+            CenturyModClient.LOGGER.info("[SkinPicker] Avatar button pressed, busy=" + com.century.civilization.client.skin.SkinPicker.isBusy());
+            if (!com.century.civilization.client.skin.SkinPicker.isBusy()) {
+                com.century.civilization.client.skin.SkinPicker.pickAndUpload();
+            }
+        })
+        .bounds(px + 78, 13, 36, 36)
+        .build());
+        this.avatarButton.setAlpha(0.0f);
         this.updateWidgetVisibility();
     }
 
@@ -197,6 +208,7 @@ public class TitleScreenMixin extends Screen {
 
         // Logout (State 2)
         if (this.logoutButton != null) this.logoutButton.visible = loggedIn;
+        if (this.avatarButton != null) this.avatarButton.visible = loggedIn;
     }
 
     @Override
@@ -231,20 +243,6 @@ public class TitleScreenMixin extends Screen {
 
     @Override
     public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
-        if (CenturyModClient.isLoggedIn() && event.button() == 0) {
-            // Avatar: 36x36 at (px + pw - 42, py + 3) with px = width - 130, py = 10, pw = 120
-            int ax = (this.width - 130) + 120 - 42;
-            int ay = 10 + 3;
-            if (event.x() >= ax && event.x() < ax + 36 && event.y() >= ay && event.y() < ay + 36) {
-                if (!com.century.civilization.client.skin.SkinPicker.isBusy()) {
-                    net.minecraft.client.Minecraft.getInstance().getSoundManager().play(
-                            net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
-                                    net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK, 1.0f));
-                    com.century.civilization.client.skin.SkinPicker.pickAndUpload();
-                }
-                return true;
-            }
-        }
         return super.mouseClicked(event, doubleClick);
     }
 
