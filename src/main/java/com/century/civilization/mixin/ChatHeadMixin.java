@@ -38,7 +38,7 @@ public abstract class ChatHeadMixin {
             GameProfile sender = century$sender;
             if (sender != null) {
                 Component head = Component.object(new PlayerSprite(ResolvableProfile.createResolved(sender), true));
-                return Component.empty().append(head).append(Component.literal(" ")).append(original);
+                return Component.empty().append(head).append(Component.literal("  ")).append(original);
             }
         } catch (Throwable ignored) {
             // fall through to the vanilla message
