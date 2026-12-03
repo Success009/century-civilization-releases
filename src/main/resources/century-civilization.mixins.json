@@ -29,7 +29,11 @@
     "ClientInputMixin",
     "MouseHandlerMixin",
         "PlayerInfoSkinMixin",
-        "AbstractClientPlayerSkinMixin"
+        "AbstractClientPlayerSkinMixin",
+        "PlayerTabOverlayMixin",
+        "LocatorBarMixin",
+        "RenderInfoSkinMixin",
+        "ChatHeadMixin"
       ],
   "injectors": {
     "defaultRequire": 1
