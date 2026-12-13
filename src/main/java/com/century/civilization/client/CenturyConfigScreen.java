@@ -188,7 +188,7 @@ public class CenturyConfigScreen extends Screen {
     }
 
     private static Component discordLabel() {
-        return Component.literal(DiscordPresence.isEnabled() ? "Discord: Â§aON" : "Discord: Â§cOFF");
+        return Component.literal(DiscordPresence.isEnabled() ? "Discord: \u00a7aON" : "Discord: \u00a7cOFF");
     }
 
     private String truncate(String text, int maxWidth) {
