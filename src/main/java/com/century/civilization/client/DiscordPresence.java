@@ -190,6 +190,9 @@ public final class DiscordPresence {
             while (true) {
                 int[] op = new int[1];
                 String payload = readFrame(in, op);
+                if (op[0] == OP_FRAME) {
+                    CenturyModClient.LOGGER.info("[Discord] reply: " + payload);
+                }
                 if (op[0] == OP_PING) {
                     send(out, OP_PONG, payload);
                 } else if (op[0] == OP_CLOSE) {
@@ -223,22 +226,14 @@ public final class DiscordPresence {
         buttons.add(button);
         activity.add("buttons", buttons);
 
-        // Players online: only on a server, and only when the server's maximum is known.
+                // Players online: only on a server. Shown in the top line because the server maximum is often unknown.
         try {
             Minecraft mc = Minecraft.getInstance();
             ClientPacketListener conn = mc.getConnection();
-            ServerData sd = mc.getCurrentServer();
-            if (conn != null && sd != null && !mc.isLocalServer() && sd.players != null) {
+            if (conn != null && mc.level != null && !mc.isLocalServer()) {
                 int online = conn.getOnlinePlayers().size();
-                int max = sd.players.max();
-                if (online > 0 && max >= online) {
-                    JsonArray size = new JsonArray();
-                    size.add(online);
-                    size.add(max);
-                    JsonObject party = new JsonObject();
-                    party.addProperty("id", "century-smp");
-                    party.add("size", size);
-                    activity.add("party", party);
+                if (online > 0) {
+                    activity.addProperty("details", DETAILS_TEXT + " - " + online + " online");
                 }
             }
         } catch (Throwable ignored) {
