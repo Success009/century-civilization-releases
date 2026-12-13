@@ -127,13 +127,15 @@ public class CenturyConfigScreen extends Screen {
             }
         }
 
-        // --- Discord status toggle (instant, no restart) ---
-        this.addRenderableWidget(Button.builder(discordLabel(), (b) -> {
-            pendingDiscord = !pendingDiscord;
-            b.setMessage(discordLabel());
-        })
-        .bounds(centerX - 155, this.height - 28, 100, 20)
-        .build());
+        // --- Discord status row (in the mod list, saved by Apply, no restart) ---
+        if (showDiscordRow()) {
+            this.addRenderableWidget(Button.builder(discordLabel(), (b) -> {
+                pendingDiscord = !pendingDiscord;
+                b.setMessage(discordLabel());
+            })
+            .bounds(cardX + 348, cardY + 32 + 2, 40, 16)
+            .build());
+        }
 
         // --- Apply Button ---
         this.addRenderableWidget(Button.builder(Component.literal("§aApply"), (b) -> {
