@@ -72,6 +72,7 @@ public class CenturyModClient implements ClientModInitializer {
                 LOGGER.info("Century UI Client Initialized.");
         loadNetworkConfig();
         AutoUpdater.checkForUpdatesAsync();
+        DiscordPresence.start();
 
                 // CenturyGuard Login Handshake Receiver
         Identifier authChannel = Identifier.fromNamespaceAndPath("century", "auth");

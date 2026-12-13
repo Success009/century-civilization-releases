@@ -1,0 +1,199 @@
+package com.century.civilization.client;
+
+import com.google.gson.JsonObject;
+import java.io.DataInputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.RandomAccessFile;
+import java.net.UnixDomainSocketAddress;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.channels.Channels;
+import java.nio.channels.SocketChannel;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Shows "Playing Century Civilization" with the logo in the Discord activity.
+ * Talks to the local Discord app over its IPC socket (Unix socket on Linux/macOS, named pipe on Windows).
+ * No library needed. Never throws: if Discord is closed it retries quietly every 30 seconds.
+ * Trap: the status only works when Discord runs on the same computer as the game.
+ */
+public final class DiscordPresence {
+    // ADAPT: application id from discord.com/developers and the Rich Presence art asset key
+    private static final String APP_ID = "1581568361060499569";
+    private static final String LOGO_KEY = "century_logo";
+    private static final String LOGO_TEXT = "Century Civilization";
+
+    private static final int OP_HANDSHAKE = 0;
+    private static final int OP_FRAME = 1;
+    private static final int OP_CLOSE = 2;
+    private static final int OP_PING = 3;
+    private static final int OP_PONG = 4;
+
+    private static boolean started = false;
+
+    private DiscordPresence() {
+    }
+
+    public static synchronized void start() {
+        if (started) return;
+        started = true;
+        long startSeconds = System.currentTimeMillis() / 1000L;
+        Thread thread = new Thread(() -> loop(startSeconds), "century-discord-presence");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    private static void loop(long startSeconds) {
+        while (true) {
+            try {
+                session(startSeconds);
+            } catch (Throwable ignored) {
+                // Discord not running or connection lost: retry later
+            }
+            try {
+                Thread.sleep(30_000L);
+            } catch (InterruptedException e) {
+                return;
+            }
+        }
+    }
+
+    private static void session(long startSeconds) throws Exception {
+        InputStream rawIn;
+        OutputStream out;
+        Runnable closer;
+
+        if (System.getProperty("os.name", "").toLowerCase().contains("win")) {
+            RandomAccessFile pipe = null;
+            for (int i = 0; i < 10 && pipe == null; i++) {
+                try {
+                    pipe = new RandomAccessFile("\\\\?\\pipe\\discord-ipc-" + i, "rw");
+                } catch (Exception ignored) {
+                }
+            }
+            if (pipe == null) return;
+            final RandomAccessFile p = pipe;
+            rawIn = new InputStream() {
+                @Override public int read() throws java.io.IOException { return p.read(); }
+                @Override public int read(byte[] b, int off, int len) throws java.io.IOException { return p.read(b, off, len); }
+            };
+            out = new OutputStream() {
+                @Override public void write(int b) throws java.io.IOException { p.write(b); }
+                @Override public void write(byte[] b, int off, int len) throws java.io.IOException { p.write(b, off, len); }
+            };
+            closer = () -> { try { p.close(); } catch (Exception ignored) { } };
+        } else {
+            SocketChannel channel = null;
+            for (Path candidate : unixSocketCandidates()) {
+                if (!Files.exists(candidate)) continue;
+                try {
+                    channel = SocketChannel.open(UnixDomainSocketAddress.of(candidate));
+                    break;
+                } catch (Exception ignored) {
+                }
+            }
+            if (channel == null) return;
+            final SocketChannel c = channel;
+            rawIn = Channels.newInputStream(c);
+            out = Channels.newOutputStream(c);
+            closer = () -> { try { c.close(); } catch (Exception ignored) { } };
+        }
+
+        try (DataInputStream in = new DataInputStream(rawIn)) {
+            JsonObject hello = new JsonObject();
+            hello.addProperty("v", 1);
+            hello.addProperty("client_id", APP_ID);
+            send(out, OP_HANDSHAKE, hello.toString());
+            readFrame(in); // READY
+
+            send(out, OP_FRAME, activityCommand(startSeconds).toString());
+
+            // Keep reading so Discord's replies and pings never block it.
+            while (true) {
+                int[] op = new int[1];
+                String payload = readFrame(in, op);
+                if (op[0] == OP_PING) {
+                    send(out, OP_PONG, payload);
+                } else if (op[0] == OP_CLOSE) {
+                    return;
+                }
+            }
+        } finally {
+            closer.run();
+        }
+    }
+
+    private static JsonObject activityCommand(long startSeconds) {
+        JsonObject timestamps = new JsonObject();
+        timestamps.addProperty("start", startSeconds);
+
+        JsonObject assets = new JsonObject();
+        assets.addProperty("large_image", LOGO_KEY);
+        assets.addProperty("large_text", LOGO_TEXT);
+
+        JsonObject activity = new JsonObject();
+        activity.add("timestamps", timestamps);
+        activity.add("assets", assets);
+
+        JsonObject args = new JsonObject();
+        args.addProperty("pid", ProcessHandle.current().pid());
+        args.add("activity", activity);
+
+        JsonObject cmd = new JsonObject();
+        cmd.addProperty("cmd", "SET_ACTIVITY");
+        cmd.add("args", args);
+        cmd.addProperty("nonce", java.util.UUID.randomUUID().toString());
+        return cmd;
+    }
+
+    private static List<Path> unixSocketCandidates() {
+        List<String> bases = new ArrayList<>();
+        for (String env : new String[] {"XDG_RUNTIME_DIR", "TMPDIR", "TMP", "TEMP"}) {
+            String v = System.getenv(env);
+            if (v != null && !v.isEmpty()) bases.add(v);
+        }
+        bases.add("/tmp");
+
+        // Plain install, Flatpak and Snap keep the socket in different folders.
+        String[] subdirs = {"", "app/com.discordapp.Discord", "snap.discord", "app/com.discordapp.DiscordCanary"};
+        List<Path> result = new ArrayList<>();
+        for (String base : bases) {
+            for (String sub : subdirs) {
+                for (int i = 0; i < 10; i++) {
+                    Path dir = sub.isEmpty() ? Path.of(base) : Path.of(base, sub);
+                    result.add(dir.resolve("discord-ipc-" + i));
+                }
+            }
+        }
+        return result;
+    }
+
+    private static void send(OutputStream out, int op, String json) throws Exception {
+        byte[] body = json.getBytes(StandardCharsets.UTF_8);
+        ByteBuffer buf = ByteBuffer.allocate(8 + body.length).order(ByteOrder.LITTLE_ENDIAN);
+        buf.putInt(op).putInt(body.length).put(body);
+        out.write(buf.array());
+        out.flush();
+    }
+
+    private static String readFrame(DataInputStream in) throws Exception {
+        return readFrame(in, new int[1]);
+    }
+
+    private static String readFrame(DataInputStream in, int[] opOut) throws Exception {
+        byte[] header = new byte[8];
+        in.readFully(header);
+        ByteBuffer h = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN);
+        opOut[0] = h.getInt();
+        int length = h.getInt();
+        if (length < 0 || length > 1_000_000) throw new java.io.IOException("bad frame length");
+        byte[] body = new byte[length];
+        in.readFully(body);
+        return new String(body, StandardCharsets.UTF_8);
+    }
+}
