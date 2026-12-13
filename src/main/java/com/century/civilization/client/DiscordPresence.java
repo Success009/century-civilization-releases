@@ -35,7 +35,7 @@ public final class DiscordPresence {
     // ADAPT: the two text lines, the button label and the button link
     private static final String DETAILS_TEXT = "Minecraft SMP";
     private static final String STATE_TEXT = "Private SMP - not everyone can join";
-    private static final String BUTTON_LABEL = "Website";
+    private static final String BUTTON_LABEL = "Century Website";
     private static final String BUTTON_URL = "https://century.success0.com.np/";
 
     private static final int OP_HANDSHAKE = 0;
