@@ -1,6 +1,11 @@
 package com.century.civilization.client;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import java.util.concurrent.atomic.AtomicBoolean;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.client.multiplayer.ServerData;
 import java.io.DataInputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -27,6 +32,11 @@ public final class DiscordPresence {
     private static final String APP_ID = "1581568361060499569";
     private static final String LOGO_KEY = "century_logo";
     private static final String LOGO_TEXT = "Century Civilization";
+    // ADAPT: the two text lines, the button label and the button link
+    private static final String DETAILS_TEXT = "Minecraft SMP";
+    private static final String STATE_TEXT = "Private SMP - not everyone can join";
+    private static final String BUTTON_LABEL = "Website";
+    private static final String BUTTON_URL = "https://century.success0.com.np/";
 
     private static final int OP_HANDSHAKE = 0;
     private static final int OP_FRAME = 1;
@@ -146,6 +156,7 @@ public final class DiscordPresence {
         }
 
         currentCloser = closer;
+        final AtomicBoolean alive = new AtomicBoolean(true);
         try (DataInputStream in = new DataInputStream(rawIn)) {
             if (!enabled) return;
             JsonObject hello = new JsonObject();
@@ -154,7 +165,26 @@ public final class DiscordPresence {
             send(out, OP_HANDSHAKE, hello.toString());
             readFrame(in); // READY
 
-            send(out, OP_FRAME, activityCommand(startSeconds).toString());
+            // Sends the status now, then again only when it changed (Discord limits update speed).
+            final OutputStream fout = out;
+            Thread updater = new Thread(() -> {
+                String last = null;
+                while (alive.get()) {
+                    try {
+                        JsonObject cmd = activityCommand(startSeconds);
+                        String snapshot = cmd.getAsJsonObject("args").getAsJsonObject("activity").toString();
+                        if (!snapshot.equals(last)) {
+                            send(fout, OP_FRAME, cmd.toString());
+                            last = snapshot;
+                        }
+                        Thread.sleep(15_000L);
+                    } catch (Throwable t) {
+                        return;
+                    }
+                }
+            }, "century-discord-updater");
+            updater.setDaemon(true);
+            updater.start();
 
             // Keep reading so Discord's replies and pings never block it.
             while (true) {
@@ -167,6 +197,7 @@ public final class DiscordPresence {
                 }
             }
         } finally {
+            alive.set(false);
             closer.run();
         }
     }
@@ -182,6 +213,37 @@ public final class DiscordPresence {
         JsonObject activity = new JsonObject();
         activity.add("timestamps", timestamps);
         activity.add("assets", assets);
+        activity.addProperty("details", DETAILS_TEXT);
+        activity.addProperty("state", STATE_TEXT);
+
+        JsonObject button = new JsonObject();
+        button.addProperty("label", BUTTON_LABEL);
+        button.addProperty("url", BUTTON_URL);
+        JsonArray buttons = new JsonArray();
+        buttons.add(button);
+        activity.add("buttons", buttons);
+
+        // Players online: only on a server, and only when the server's maximum is known.
+        try {
+            Minecraft mc = Minecraft.getInstance();
+            ClientPacketListener conn = mc.getConnection();
+            ServerData sd = mc.getCurrentServer();
+            if (conn != null && sd != null && !mc.isLocalServer() && sd.players != null) {
+                int online = conn.getOnlinePlayers().size();
+                int max = sd.players.max();
+                if (online > 0 && max >= online) {
+                    JsonArray size = new JsonArray();
+                    size.add(online);
+                    size.add(max);
+                    JsonObject party = new JsonObject();
+                    party.addProperty("id", "century-smp");
+                    party.add("size", size);
+                    activity.add("party", party);
+                }
+            }
+        } catch (Throwable ignored) {
+            // no player count this round
+        }
 
         JsonObject args = new JsonObject();
         args.addProperty("pid", ProcessHandle.current().pid());
@@ -220,8 +282,10 @@ public final class DiscordPresence {
         byte[] body = json.getBytes(StandardCharsets.UTF_8);
         ByteBuffer buf = ByteBuffer.allocate(8 + body.length).order(ByteOrder.LITTLE_ENDIAN);
         buf.putInt(op).putInt(body.length).put(body);
-        out.write(buf.array());
-        out.flush();
+        synchronized (out) { // the updater thread and the pong reply share this stream
+            out.write(buf.array());
+            out.flush();
+        }
     }
 
     private static String readFrame(DataInputStream in) throws Exception {
