@@ -11,6 +11,7 @@ public class CenturyConfigScreen extends Screen {
     private final Screen parent;
     private String statusMessage = "";
     private boolean isApplying = false;
+    private boolean pendingDiscord = DiscordPresence.isEnabled();
 
     private static int selectedCategoryIndex = 0; // 0: Recommended, 1: Additional, 2: Technical
     private static int currentPage = 0;
@@ -128,7 +129,7 @@ public class CenturyConfigScreen extends Screen {
 
         // --- Discord status toggle (instant, no restart) ---
         this.addRenderableWidget(Button.builder(discordLabel(), (b) -> {
-            DiscordPresence.setEnabled(!DiscordPresence.isEnabled());
+            pendingDiscord = !pendingDiscord;
             b.setMessage(discordLabel());
         })
         .bounds(centerX - 155, this.height - 28, 100, 20)
@@ -137,6 +138,8 @@ public class CenturyConfigScreen extends Screen {
         // --- Apply Button ---
         this.addRenderableWidget(Button.builder(Component.literal("§aApply"), (b) -> {
             this.isApplying = true;
+            final boolean discordChanged = pendingDiscord != DiscordPresence.isEnabled();
+            DiscordPresence.setEnabled(pendingDiscord);
             this.statusMessage = "§eApplying changes...";
 
             CenturyConfigManager.applyAndSyncAsync(new CenturyConfigManager.DownloadCallback() {
@@ -154,7 +157,9 @@ public class CenturyConfigScreen extends Screen {
                     if (minecraft != null) {
                         minecraft.execute(() -> {
                             isApplying = false;
-                            if (CenturyConfigManager.isRestartRequired()) {
+                            if (discordChanged && !CenturyConfigManager.isRestartRequired()) {
+                                statusMessage = "\u00a7aDiscord status updated. No restart needed.";
+                            } else if (CenturyConfigManager.isRestartRequired()) {
                                 statusMessage = "§aChanges applied. Restart game to take effect.";
                             } else {
                                 statusMessage = "§aNo changes needed.";
@@ -187,8 +192,8 @@ public class CenturyConfigScreen extends Screen {
         .build());
     }
 
-    private static Component discordLabel() {
-        return Component.literal(DiscordPresence.isEnabled() ? "Discord: \u00a7aON" : "Discord: \u00a7cOFF");
+    private Component discordLabel() {
+        return Component.literal(pendingDiscord ? "Discord: \u00a7aON" : "Discord: \u00a7cOFF");
     }
 
     private String truncate(String text, int maxWidth) {
