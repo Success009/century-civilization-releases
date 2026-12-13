@@ -126,6 +126,14 @@ public class CenturyConfigScreen extends Screen {
             }
         }
 
+        // --- Discord status toggle (instant, no restart) ---
+        this.addRenderableWidget(Button.builder(discordLabel(), (b) -> {
+            DiscordPresence.setEnabled(!DiscordPresence.isEnabled());
+            b.setMessage(discordLabel());
+        })
+        .bounds(centerX - 155, this.height - 28, 100, 20)
+        .build());
+
         // --- Apply Button ---
         this.addRenderableWidget(Button.builder(Component.literal("§aApply"), (b) -> {
             this.isApplying = true;
@@ -166,7 +174,7 @@ public class CenturyConfigScreen extends Screen {
                 }
             });
         })
-        .bounds(centerX - 105, this.height - 28, 100, 20)
+        .bounds(centerX - 50, this.height - 28, 100, 20)
         .build());
 
         // --- Back Button ---
@@ -175,8 +183,12 @@ public class CenturyConfigScreen extends Screen {
                 this.minecraft.setScreenAndShow(this.parent);
             }
         })
-        .bounds(centerX + 5, this.height - 28, 100, 20)
+        .bounds(centerX + 55, this.height - 28, 100, 20)
         .build());
+    }
+
+    private static Component discordLabel() {
+        return Component.literal(DiscordPresence.isEnabled() ? "Discord: Â§aON" : "Discord: Â§cOFF");
     }
 
     private String truncate(String text, int maxWidth) {

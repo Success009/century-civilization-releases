@@ -35,6 +35,11 @@ public final class DiscordPresence {
     private static final int OP_PONG = 4;
 
     private static boolean started = false;
+    private static volatile boolean enabled = true;
+    private static volatile Runnable currentCloser = null;
+    private static Thread worker = null;
+    // ADAPT: where the player's choice is stored (relative to the game folder)
+    private static final Path SETTING_FILE = Path.of("config", "century-discord.txt");
 
     private DiscordPresence() {
     }
@@ -42,23 +47,59 @@ public final class DiscordPresence {
     public static synchronized void start() {
         if (started) return;
         started = true;
+        enabled = loadSetting();
         long startSeconds = System.currentTimeMillis() / 1000L;
-        Thread thread = new Thread(() -> loop(startSeconds), "century-discord-presence");
-        thread.setDaemon(true);
-        thread.start();
+        worker = new Thread(() -> loop(startSeconds), "century-discord-presence");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    public static boolean isEnabled() {
+        return enabled;
+    }
+
+    /** Applies at once: off closes the connection (Discord clears the status), on reconnects within moments. */
+    public static void setEnabled(boolean value) {
+        if (enabled == value) return;
+        enabled = value;
+        saveSetting(value);
+        if (!value) {
+            Runnable closer = currentCloser;
+            if (closer != null) closer.run();
+        } else if (worker != null) {
+            worker.interrupt(); // wakes the retry sleep
+        }
+    }
+
+    private static boolean loadSetting() {
+        try {
+            if (Files.exists(SETTING_FILE)) {
+                return !Files.readString(SETTING_FILE, StandardCharsets.UTF_8).trim().equalsIgnoreCase("false");
+            }
+        } catch (Throwable ignored) {
+        }
+        return true; // default: show the status
+    }
+
+    private static void saveSetting(boolean value) {
+        try {
+            Files.createDirectories(SETTING_FILE.getParent());
+            Files.writeString(SETTING_FILE, Boolean.toString(value), StandardCharsets.UTF_8);
+        } catch (Throwable ignored) {
+        }
     }
 
     private static void loop(long startSeconds) {
         while (true) {
             try {
-                session(startSeconds);
+                if (enabled) session(startSeconds);
             } catch (Throwable ignored) {
-                // Discord not running or connection lost: retry later
+                // Discord not running, connection lost or switched off: retry later
             }
             try {
-                Thread.sleep(30_000L);
+                Thread.sleep(enabled ? 30_000L : 2_000L);
             } catch (InterruptedException e) {
-                return;
+                // woken by the toggle: loop again at once
             }
         }
     }
@@ -104,7 +145,9 @@ public final class DiscordPresence {
             closer = () -> { try { c.close(); } catch (Exception ignored) { } };
         }
 
+        currentCloser = closer;
         try (DataInputStream in = new DataInputStream(rawIn)) {
+            if (!enabled) return;
             JsonObject hello = new JsonObject();
             hello.addProperty("v", 1);
             hello.addProperty("client_id", APP_ID);
