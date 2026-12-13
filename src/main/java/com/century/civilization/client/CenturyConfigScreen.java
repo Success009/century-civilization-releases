@@ -179,7 +179,7 @@ public class CenturyConfigScreen extends Screen {
                 }
             });
         })
-        .bounds(centerX - 50, this.height - 28, 100, 20)
+        .bounds(centerX - 105, this.height - 28, 100, 20)
         .build());
 
         // --- Back Button ---
@@ -188,12 +188,18 @@ public class CenturyConfigScreen extends Screen {
                 this.minecraft.setScreenAndShow(this.parent);
             }
         })
-        .bounds(centerX + 55, this.height - 28, 100, 20)
+        .bounds(centerX + 5, this.height - 28, 100, 20)
         .build());
     }
 
+    private boolean showDiscordRow() {
+        List<String> cats = CenturyConfigManager.getCategories();
+        return selectedCategoryIndex == 0 && currentPage == 0 && !cats.isEmpty()
+                && CenturyConfigManager.getModsByCategory(cats.get(0)).size() <= 6;
+    }
+
     private Component discordLabel() {
-        return Component.literal(pendingDiscord ? "Discord: \u00a7aON" : "Discord: \u00a7cOFF");
+        return Component.literal(pendingDiscord ? "\u00a7aON" : "\u00a7cOFF");
     }
 
     private String truncate(String text, int maxWidth) {
@@ -270,6 +276,13 @@ public class CenturyConfigScreen extends Screen {
                 String pageText = "§7Page " + (currentPage + 1) + " / " + totalPages;
                 context.centeredText(this.font, pageText, centerX - 10, pageControlsY, 0xFFFFFFFF);
             }
+        }
+
+        if (showDiscordRow()) {
+            int dCardX = centerX - 200;
+            int dItemY = 22 + 32;
+            context.text(this.font, "\u00a7f6. Discord Status", dCardX + 210, dItemY + 2, 0xFFFFFFFF);
+            context.text(this.font, truncate("\u00a78Display playing status on Discord", 132), dCardX + 210, dItemY + 11, 0xFFAAAAAA);
         }
 
         // Render status / download progress bar
