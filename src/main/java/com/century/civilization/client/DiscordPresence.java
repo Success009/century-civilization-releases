@@ -33,8 +33,10 @@ public final class DiscordPresence {
     private static final String LOGO_KEY = "century_logo";
     private static final String LOGO_TEXT = "Century Civilization";
     // ADAPT: the two text lines, the button label and the button link
-    private static final String DETAILS_TEXT = "Minecraft SMP";
-    private static final String STATE_TEXT = "Private SMP - not everyone can join";
+    private static final String DETAILS_TEXT = "Private SMP";
+    private static final String STATE_TEXT = "In the main menu";
+    // ADAPT: the shown maximum of the "x of N" player count
+    private static final int MAX_PLAYERS = 10;
     private static final String BUTTON_LABEL = "Century Website";
     private static final String BUTTON_URL = "https://century.success0.com.np/";
 
@@ -226,14 +228,22 @@ public final class DiscordPresence {
         buttons.add(button);
         activity.add("buttons", buttons);
 
-                // Players online: only on a server. Shown in the top line because the server maximum is often unknown.
+        // Players online: only on a server. Discord draws the party size as "(1 of 10)" after the state text.
         try {
             Minecraft mc = Minecraft.getInstance();
             ClientPacketListener conn = mc.getConnection();
             if (conn != null && mc.level != null && !mc.isLocalServer()) {
                 int online = conn.getOnlinePlayers().size();
                 if (online > 0) {
-                    activity.addProperty("details", DETAILS_TEXT + " - " + online + " online");
+                    int max = Math.max(MAX_PLAYERS, online);
+                    JsonArray size = new JsonArray();
+                    size.add(online);
+                    size.add(max);
+                    JsonObject party = new JsonObject();
+                    party.addProperty("id", "century-smp");
+                    party.add("size", size);
+                    activity.add("party", party);
+                    activity.addProperty("state", "Players online");
                 }
             }
         } catch (Throwable ignored) {
